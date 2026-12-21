@@ -4,14 +4,18 @@ on:
   push:
     branches: [main]
   pull_request:
-  schedule:
-    - cron: "43 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   test:
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -29,12 +33,13 @@ jobs:
       - run: opam exec -- dune build @all @doc
       - run: opam exec -- dune runtest
       - name: RFC 7748 one-million-iteration vector
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'workflow_dispatch'
         env:
           CURVE448_SLOW_TESTS: "1"
         run: opam exec -- dune runtest --force
 
   lower-bounds:
+    timeout-minutes: 15
     runs-on: avrea-ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +52,7 @@ jobs:
       - run: tools/ci/lower-bounds.sh
 
   c-checks:
+    timeout-minutes: 10
     runs-on: avrea-ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,6 +74,7 @@ jobs:
         run: tools/sanitize/run.sh
 
   ctgrind-ocaml5:
+    timeout-minutes: 10
     runs-on: avrea-ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,6 +91,7 @@ jobs:
         run: opam exec -- tools/ctgrind/run.sh
 
   fuzz:
+    timeout-minutes: 15
     runs-on: avrea-ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,17 +104,18 @@ jobs:
       - run: opam install . --deps-only --with-test
       - run: opam exec -- dune build --profile fuzz fuzz/fuzz_curve448_ocaml.exe fuzz/fuzz_curve448_c.exe
       - name: Fuzz smoke test
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'workflow_dispatch'
         run: |
           opam exec -- _build/default/fuzz/fuzz_curve448_ocaml.exe --repeat 1000 --seed 448
           opam exec -- _build/default/fuzz/fuzz_curve448_c.exe --repeat 1000 --seed 448
-      - name: Scheduled fuzz campaign
-        if: github.event_name == 'schedule'
+      - name: Fuzz campaign
+        if: github.event_name == 'workflow_dispatch'
         run: |
           opam exec -- _build/default/fuzz/fuzz_curve448_ocaml.exe --repeat 20000 --seed 448
           opam exec -- _build/default/fuzz/fuzz_curve448_c.exe --repeat 20000 --seed 448
 
   native-inspection:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -125,6 +134,7 @@ jobs:
       - run: sh compiler/inspect_ocaml_native.sh
 
   packaging:
+    timeout-minutes: 20
     runs-on: avrea-ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,6 +151,7 @@ jobs:
         run: opam reinstall curve448 --with-test --with-doc
 
   formal:
+    timeout-minutes: 20
     runs-on: avrea-ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,6 +166,7 @@ jobs:
         run: formal/check.sh lean
 
   hygiene:
+    timeout-minutes: 20
     runs-on: avrea-ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
